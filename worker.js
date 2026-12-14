@@ -9,8 +9,8 @@ async function auth(initData,token){
  p.delete("hash");p.delete("signature");
  const check=[...p.entries()].sort(([a],[b])=>a.localeCompare(b)).map(([k,v])=>k+"="+v).join("\n");
  const enc=new TextEncoder();
- const k1=await crypto.subtle.importKey("raw",enc.encode(token),{name:"HMAC",hash:"SHA-256"},false,["sign"]);
- const secret=await crypto.subtle.sign("HMAC",k1,enc.encode("WebAppData"));
+ const k1=await crypto.subtle.importKey("raw",enc.encode("WebAppData"),{name:"HMAC",hash:"SHA-256"},false,["sign"]);
+ const secret=await crypto.subtle.sign("HMAC",k1,enc.encode(token));
  const k2=await crypto.subtle.importKey("raw",secret,{name:"HMAC",hash:"SHA-256"},false,["sign"]);
  const sig=await crypto.subtle.sign("HMAC",k2,enc.encode(check));
  const actual=[...new Uint8Array(sig)].map(x=>x.toString(16).padStart(2,"0")).join("");
