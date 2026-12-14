@@ -38,7 +38,7 @@ export default {async fetch(req,env){
   const rows=await env.DB.prepare("SELECT item_id,brand,name,category,price,condition,shape,color,source FROM catalog ORDER BY source,brand,name").all();return json({items:rows.results});
  }
  if(path==="/api/market"&&req.method==="GET"){
-  const rows=await env.DB.prepare("SELECT l.id,l.item_instance_id,l.asking_price,l.condition,c.brand,c.name,c.category,c.shape,c.color,p.username,p.first_name FROM listings l JOIN wardrobe_items w ON w.id=l.item_instance_id JOIN catalog c ON c.item_id=w.item_id JOIN players p ON p.telegram_id=l.seller_id WHERE l.status='active' AND l.seller_id<>? ORDER BY l.created_at DESC LIMIT 80").bind(id).all();return json({listings:rows.results});
+  const rows=await env.DB.prepare("SELECT l.id,l.item_instance_id,l.asking_price,l.condition,c.brand,c.name,c.category,c.shape,c.color,p.username,p.first_name FROM listings_v2 l JOIN wardrobe_items w ON w.id=l.item_instance_id JOIN catalog c ON c.item_id=w.item_id JOIN players p ON p.telegram_id=l.seller_id WHERE l.status='active' AND l.seller_id<>? ORDER BY l.created_at DESC LIMIT 80").bind(id).all();return json({listings:rows.results});
  }
  if(path==="/api/store/buy"&&req.method==="POST"){
   const b=await req.json().catch(()=>({})),itemId=Number(b.itemId);
@@ -56,23 +56,23 @@ export default {async fetch(req,env){
   if(!Number.isInteger(instance)||!Number.isInteger(price)||price<1||price>10000000)return fail("Проверь вещь и цену");
   const out=await env.DB.batch([
    env.DB.prepare("UPDATE wardrobe_items SET status='listed' WHERE id=? AND owner_id=? AND status='owned'").bind(instance,id),
-   env.DB.prepare("INSERT INTO listings(seller_id,item_instance_id,asking_price,condition,status) SELECT ?,id,?,condition,'active' FROM wardrobe_items WHERE id=? AND owner_id=? AND status='listed' AND changes()=1").bind(id,price,instance,id)
+   env.DB.prepare("INSERT INTO listings_v2(seller_id,item_instance_id,asking_price,condition,status) SELECT ?,id,?,condition,'active' FROM wardrobe_items WHERE id=? AND owner_id=? AND status='listed' AND changes()=1").bind(id,price,instance,id)
   ]);
   if(!out[0]?.meta?.changes)return fail("Эта вещь уже выставлена или не принадлежит тебе",409);
   return json({ok:true,listingId:out[1]?.meta?.last_row_id},201);
  }
  if(path==="/api/market/mine"&&req.method==="GET"){
-  const rows=await env.DB.prepare("SELECT l.id,l.asking_price,l.condition,c.brand,c.name,c.shape,c.color FROM listings l JOIN wardrobe_items w ON w.id=l.item_instance_id JOIN catalog c ON c.item_id=w.item_id WHERE l.seller_id=? AND l.status='active' ORDER BY l.created_at DESC").bind(id).all();return json({listings:rows.results});
+  const rows=await env.DB.prepare("SELECT l.id,l.asking_price,l.condition,c.brand,c.name,c.shape,c.color FROM listings_v2 l JOIN wardrobe_items w ON w.id=l.item_instance_id JOIN catalog c ON c.item_id=w.item_id WHERE l.seller_id=? AND l.status='active' ORDER BY l.created_at DESC").bind(id).all();return json({listings:rows.results});
  }
  if(path.startsWith("/api/market/")&&path.endsWith("/buy")&&req.method==="POST"){
   const listingId=Number(path.split("/")[3]);if(!Number.isInteger(listingId))return fail("Некорректное объявление");
-  const listing=await env.DB.prepare("SELECT id,seller_id,item_instance_id,asking_price FROM listings WHERE id=? AND status='active'").bind(listingId).first();
+  const listing=await env.DB.prepare("SELECT id,seller_id,item_instance_id,asking_price FROM listings_v2 WHERE id=? AND status='active'").bind(listingId).first();
   if(!listing||listing.seller_id===id)return fail("Объявление недоступно",404);
   const out=await env.DB.batch([
    env.DB.prepare("UPDATE players SET cash=cash-? WHERE telegram_id=? AND cash>=?").bind(listing.asking_price,id,listing.asking_price),
-   env.DB.prepare("UPDATE listings SET status='sold' WHERE id=? AND status='active' AND changes()=1").bind(listingId),
+   env.DB.prepare("UPDATE listings_v2 SET status='sold' WHERE id=? AND status='active' AND changes()=1").bind(listingId),
    env.DB.prepare("UPDATE wardrobe_items SET owner_id=?,status='owned' WHERE id=? AND status='listed' AND changes()=1").bind(id,listing.item_instance_id),
-   env.DB.prepare("UPDATE players SET cash=cash+? WHERE telegram_id=? AND EXISTS(SELECT 1 FROM listings WHERE id=? AND status='sold' AND item_instance_id=?)").bind(listing.asking_price,listing.seller_id,listingId,listing.item_instance_id)
+   env.DB.prepare("UPDATE players SET cash=cash+? WHERE telegram_id=? AND EXISTS(SELECT 1 FROM listings_v2 WHERE id=? AND status='sold' AND item_instance_id=?)").bind(listing.asking_price,listing.seller_id,listingId,listing.item_instance_id)
   ]);
   if(!out[0]?.meta?.changes||!out[1]?.meta?.changes||!out[2]?.meta?.changes)return fail("Не удалось завершить сделку",409);
   const p=await env.DB.prepare("SELECT cash FROM players WHERE telegram_id=?").bind(id).first();return json({ok:true,cash:p.cash});
@@ -80,8 +80,8 @@ export default {async fetch(req,env){
  if(path.startsWith("/api/market/")&&req.method==="DELETE"){
   const listingId=Number(path.split("/").pop());
   const out=await env.DB.batch([
-   env.DB.prepare("UPDATE listings SET status='cancelled' WHERE id=? AND seller_id=? AND status='active'").bind(listingId,id),
-   env.DB.prepare("UPDATE wardrobe_items SET status='owned' WHERE id=(SELECT item_instance_id FROM listings WHERE id=? AND seller_id=?) AND owner_id=? AND status='listed' AND changes()=1").bind(listingId,id,id)
+   env.DB.prepare("UPDATE listings_v2 SET status='cancelled' WHERE id=? AND seller_id=? AND status='active'").bind(listingId,id),
+   env.DB.prepare("UPDATE wardrobe_items SET status='owned' WHERE id=(SELECT item_instance_id FROM listings_v2 WHERE id=? AND seller_id=?) AND owner_id=? AND status='listed' AND changes()=1").bind(listingId,id,id)
   ]);
   if(!out[0]?.meta?.changes)return fail("Объявление не найдено",404);return json({ok:true});
  }
@@ -109,6 +109,41 @@ export default {async fetch(req,env){
   if(!owned||owned.category!==slot)return fail("Вещь не подходит для этого слота",403);
   const profile=await env.DB.prepare("SELECT equipped FROM player_profiles WHERE telegram_id=?").bind(id).first(),eq=JSON.parse(profile?.equipped||"{}");eq[slot]=instance;
   await run(env.DB,"INSERT INTO player_profiles(telegram_id,equipped) VALUES(?,?) ON CONFLICT(telegram_id) DO UPDATE SET equipped=excluded.equipped",id,JSON.stringify(eq));return json({ok:true,equipped:eq});
+ }
+ if(path==="/api/secondhand/sell"&&req.method==="POST"){
+  const b=await req.json().catch(()=>({})),instance=Number(b.instanceId);
+  const item=await env.DB.prepare("SELECT w.id,w.condition,c.price FROM wardrobe_items w JOIN catalog c ON c.item_id=w.item_id WHERE w.id=? AND w.owner_id=? AND w.status='owned'").bind(instance,id).first();
+  if(!item)return fail("Вещь не найдена",404);
+  const payout=Math.max(25,Math.floor(item.price*0.28*item.condition/100));
+  const out=await env.DB.batch([
+   env.DB.prepare("DELETE FROM wardrobe_items WHERE id=? AND owner_id=? AND status='owned'").bind(instance,id),
+   env.DB.prepare("UPDATE players SET cash=cash+? WHERE telegram_id=? AND changes()=1").bind(payout,id)
+  ]);
+  if(!out[0]?.meta?.changes)return fail("Не удалось продать вещь",409);return json({ok:true,cash:(await env.DB.prepare("SELECT cash FROM players WHERE telegram_id=?").bind(id).first()).cash,payout});
+ }
+ if(path==="/api/trades"&&req.method==="GET"){
+  const rows=await env.DB.prepare("SELECT t.id,t.from_id,t.to_id,t.offered_instance_id,t.requested_instance_id,t.status,t.created_at,fo.first_name AS from_name,fc.brand AS offered_brand,fc.name AS offered_name,tc.brand AS requested_brand,tc.name AS requested_name FROM trade_offers t JOIN players fo ON fo.telegram_id=t.from_id JOIN wardrobe_items fw ON fw.id=t.offered_instance_id JOIN catalog fc ON fc.item_id=fw.item_id JOIN wardrobe_items tw ON tw.id=t.requested_instance_id JOIN catalog tc ON tc.item_id=tw.item_id WHERE (t.to_id=? OR t.from_id=?) AND t.status='pending' ORDER BY t.created_at DESC LIMIT 40").bind(id,id).all();return json({trades:rows.results});
+ }
+ if(path==="/api/trades"&&req.method==="POST"){
+  const b=await req.json().catch(()=>({})),toId=String(b.toId||""),offered=Number(b.offeredInstanceId),requested=Number(b.requestedInstanceId);
+  if(!toId||toId===id||!Number.isInteger(offered)||!Number.isInteger(requested))return fail("Проверь данные обмена");
+  const target=await env.DB.prepare("SELECT telegram_id FROM players WHERE telegram_id=?").bind(toId).first();if(!target)return fail("Игрок не найден",404);
+  const a=await env.DB.prepare("SELECT id FROM wardrobe_items WHERE id=? AND owner_id=? AND status='owned'").bind(offered,id).first();
+  const b2=await env.DB.prepare("SELECT id FROM wardrobe_items WHERE id=? AND owner_id=? AND status='owned'").bind(requested,toId).first();
+  if(!a||!b2)return fail("Одна из вещей уже недоступна",409);
+  const r=await run(env.DB,"INSERT INTO trade_offers(from_id,to_id,offered_instance_id,requested_instance_id) VALUES(?,?,?,?)",id,toId,offered,requested);return json({ok:true,tradeId:r.meta.last_row_id},201);
+ }
+ if(path.startsWith("/api/trades/")&&path.endsWith("/accept")&&req.method==="POST"){
+  const tradeId=Number(path.split("/")[3]),t=await env.DB.prepare("SELECT * FROM trade_offers WHERE id=? AND to_id=? AND status='pending'").bind(tradeId,id).first();if(!t)return fail("Предложение уже недоступно",404);
+  const out=await env.DB.batch([
+   env.DB.prepare("UPDATE trade_offers SET status='accepted' WHERE id=? AND to_id=? AND status='pending' AND EXISTS(SELECT 1 FROM wardrobe_items WHERE id=? AND owner_id=? AND status='owned') AND EXISTS(SELECT 1 FROM wardrobe_items WHERE id=? AND owner_id=? AND status='owned')").bind(tradeId,id,t.offered_instance_id,t.from_id,t.requested_instance_id,id),
+   env.DB.prepare("UPDATE wardrobe_items SET owner_id=? WHERE id=? AND owner_id=? AND status='owned' AND changes()=1").bind(id,t.offered_instance_id,t.from_id),
+   env.DB.prepare("UPDATE wardrobe_items SET owner_id=? WHERE id=? AND owner_id=? AND status='owned' AND changes()=1").bind(t.from_id,t.requested_instance_id,id)
+  ]);
+  if(!out[0]?.meta?.changes||!out[1]?.meta?.changes||!out[2]?.meta?.changes)return fail("Обмен не состоялся: одна из вещей уже недоступна",409);return json({ok:true});
+ }
+ if(path.startsWith("/api/trades/")&&path.endsWith("/decline")&&req.method==="POST"){
+  const tradeId=Number(path.split("/")[3]),r=await run(env.DB,"UPDATE trade_offers SET status='declined' WHERE id=? AND to_id=? AND status='pending'",tradeId,id);if(!r.meta.changes)return fail("Предложение не найдено",404);return json({ok:true});
  }
  if(path==="/api/jobs/shift"&&req.method==="POST"){
   const b=await req.json().catch(()=>({})),job=Number(b.jobId),pays=[450,620,550];if(!Number.isInteger(job)||!pays[job])return fail("Работа не найдена");
