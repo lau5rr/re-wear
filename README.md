@@ -1,33 +1,31 @@
 # RE:WEAR
 
-A Telegram Mini App fashion / resale game.
+Telegram Mini App about branded fashion, curated resale and restoring pre-loved pieces.
 
-## Project files
+## Live game
+- Mini App URL: https://rewear-api.diniabariev.workers.dev/
+- API: https://rewear-api.diniabariev.workers.dev/api
+- Telegram bot: https://t.me/REWEARS_BOT
 
-- `index.html` — browser game client.
-- `worker.js` — Cloudflare Worker API with Telegram Mini App signature validation.
-- `schema.sql` — D1 schema and initial clothing catalog.
-- `wrangler.toml` — Worker configuration template.
+## Stack
+- HTML/CSS/JavaScript frontend in `index.html`
+- Cloudflare Worker API in `worker.js`
+- Cloudflare D1 database: `rewear-db`
+- Telegram Web App `initData` is validated server-side; never trust a client-supplied Telegram ID.
 
-## Cloudflare API setup
+## Features
+- Avatar appearance customization and equipped outfit slots
+- Branded clothing and accessories catalog
+- Mall, thrift and limited-drop shop selections
+- Server-owned wardrobe, repairs, work shifts and player balances
+- RE:LIST player resale market, listing cancellation and item-for-item trade offers
+- Sell owned pieces to the secondhand store
 
-1. Create a Cloudflare D1 database named `rewear-db`.
-2. Replace `REPLACE_WITH_D1_DATABASE_ID` in `wrangler.toml` with its database ID.
-3. Apply the schema: `npx wrangler d1 execute rewear-db --remote --file=./schema.sql`.
-4. Add the Worker secret: `npx wrangler secret put BOT_TOKEN` (paste the Telegram bot token into the CLI prompt; never commit it).
-5. Deploy: `npx wrangler deploy`.
+## Database
+For a fresh database, apply `schema.sql`.
+For the existing production database, `migration_v2.sql` documents the v2 migration already applied.
 
-The Worker expects a D1 binding named `DB` and the secret `BOT_TOKEN`. Telegram requests must include the raw Web App `initData` in the `X-Telegram-Init-Data` header.
-
-## Current API
-
-- `GET /health` — deployment health check.
-- `GET /api/me` — authenticated player profile and inventory.
-- `GET /api/market` — public active listings from other players.
-- `POST /api/store/buy` — server-side store purchase.
-- `POST /api/market/list` — list an owned item.
-- `DELETE /api/market/:id` — cancel your own listing.
-
-## Important
-
-The API is a backend foundation, not yet connected to every client action. The existing browser build remains playable with local saves. Do not treat local-only listings as real trades until the client is configured with the deployed Worker URL and Telegram Mini App authentication.
+## Deploy
+The Worker serves the game at its root URL and the API under `/api/*`.
+Set `BOT_TOKEN` as a Cloudflare Worker secret and bind D1 as `DB`.
+The GitHub Actions workflow validates JavaScript syntax on pushes.
