@@ -22,6 +22,12 @@ export default {async fetch(req,env){
  if(req.method==="OPTIONS")return new Response(null,{headers:CORS});
  const u=new URL(req.url),path=u.pathname;
  if(path==="/"||path==="/index.html")return new Response(GAME_HTML,{headers:{"Content-Type":"text/html; charset=utf-8","Cache-Control":"no-store"}});
+ if(path==="/setup-menu"&&req.method==="GET"){
+  if(!env.BOT_TOKEN)return fail("Bot is not configured",503);
+  const response=await fetch("https://api.telegram.org/bot"+env.BOT_TOKEN+"/setChatMenuButton",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({menu_button:{type:"web_app",text:"Играть",web_app:{url:"https://rewear-api.diniabariev.workers.dev/"}}})});
+  const result=await response.json().catch(()=>({ok:false,description:"Telegram API returned invalid response"}));
+  return json({ok:!!result.ok,message:result.ok?"Кнопка «Играть» настроена":(result.description||"Не удалось настроить кнопку")},result.ok?200:502);
+ }
  if(path==="/health")return json({ok:true,service:"RE:WEAR API",database:!!env.DB});
  if(!path.startsWith("/api/"))return fail("Not found",404);
  if(!env.DB||!env.BOT_TOKEN)return fail("Server is not configured",503);
