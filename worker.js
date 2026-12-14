@@ -6,7 +6,7 @@ async function auth(initData,token){
  if(!initData||!token)return null;
  const p=new URLSearchParams(initData),hash=p.get("hash"),authDate=Number(p.get("auth_date"));
  if(!hash||!authDate||Math.abs(Date.now()/1000-authDate)>3600)return null;
- p.delete("hash");p.delete("signature");
+ p.delete("hash");
  const check=[...p.entries()].sort(([a],[b])=>a.localeCompare(b)).map(([k,v])=>k+"="+v).join("\n");
  const enc=new TextEncoder();
  const k1=await crypto.subtle.importKey("raw",enc.encode("WebAppData"),{name:"HMAC",hash:"SHA-256"},false,["sign"]);
