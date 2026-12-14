@@ -28,6 +28,23 @@ export default {async fetch(req,env){
   const result=await response.json().catch(()=>({ok:false,description:"Telegram API returned invalid response"}));
   return json({ok:!!result.ok,message:result.ok?"Кнопка «Играть» настроена":(result.description||"Не удалось настроить кнопку")},result.ok?200:502);
  }
+ if(path==="/telegram-webhook"&&req.method==="POST"){
+  if(req.headers.get("X-Telegram-Bot-Api-Secret-Token")!=="rewear_start_2026_rewear_bot")return fail("Unauthorized",401);
+  const update=await req.json().catch(()=>({})),message=update.message;
+  if(message?.text&&/^\/start(?:@\w+)?(?:\s|$)/.test(message.text)){
+   const reply=await fetch("https://api.telegram.org/bot"+env.BOT_TOKEN+"/sendMessage",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({chat_id:message.chat.id,text:"Добро пожаловать в RE:WEAR!\n\nСоздай свой стиль, собирай гардероб из брендовых вещей, находи редкие вещи в секонд-хендах и дропах, покупай и продавай одежду на RE:LIST, восстанавливай находки и обменивайся с другими игроками.\n\nТвой стиль — твоя история. Начни собирать её прямо сейчас.",reply_markup:{inline_keyboard:[[{text:"Играть",web_app:{url:"https://rewear-api.diniabariev.workers.dev/"}}]]}})});
+   if(!reply.ok)return fail("Telegram не принял сообщение",502);
+  }
+  return json({ok:true});
+ }
+ if(path==="/setup-bot"&&req.method==="GET"){
+  if(!env.BOT_TOKEN)return fail("Bot is not configured",503);
+  const response=await fetch("https://api.telegram.org/bot"+env.BOT_TOKEN+"/setWebhook",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({url:"https://rewear-api.diniabariev.workers.dev/telegram-webhook",secret_token:"rewear_start_2026_rewear_bot",allowed_updates:["message"]})});
+  const result=await response.json().catch(()=>({ok:false,description:"Telegram API returned invalid response"}));
+  if(!result.ok)return json({ok:false,message:result.description||"Не удалось подключить обработчик /start"},502);
+  await fetch("https://api.telegram.org/bot"+env.BOT_TOKEN+"/setMyCommands",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({commands:[{command:"start",description:"Открыть RE:WEAR"}]})});
+  return json({ok:true,message:"Бот подключён: /start отправляет приветствие и кнопку Играть."});
+ }
  if(path==="/health")return json({ok:true,service:"RE:WEAR API",database:!!env.DB});
  if(!path.startsWith("/api/"))return fail("Not found",404);
  if(!env.DB||!env.BOT_TOKEN)return fail("Server is not configured",503);
