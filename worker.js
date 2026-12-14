@@ -121,6 +121,14 @@ export default {async fetch(req,env){
   ]);
   if(!out[0]?.meta?.changes)return fail("Не удалось продать вещь",409);return json({ok:true,cash:(await env.DB.prepare("SELECT cash FROM players WHERE telegram_id=?").bind(id).first()).cash,payout});
  }
+ if(path.startsWith("/api/player/")&&path.endsWith("/wardrobe")&&req.method==="GET"){
+  const targetId=decodeURIComponent(path.split("/")[3]||"");
+  if(!targetId||targetId.length>64)return fail("Некорректный ID игрока");
+  const player=await env.DB.prepare("SELECT telegram_id,username,first_name FROM players WHERE telegram_id=?").bind(targetId).first();
+  if(!player)return fail("Игрок не найден",404);
+  const rows=await env.DB.prepare("SELECT w.id AS instance_id,w.condition,c.brand,c.name,c.category,c.shape,c.color FROM wardrobe_items w JOIN catalog c ON c.item_id=w.item_id WHERE w.owner_id=? AND w.status='owned' ORDER BY w.acquired_at DESC LIMIT 60").bind(targetId).all();
+  return json({player,items:rows.results});
+ }
  if(path==="/api/trades"&&req.method==="GET"){
   const rows=await env.DB.prepare("SELECT t.id,t.from_id,t.to_id,t.offered_instance_id,t.requested_instance_id,t.status,t.created_at,fo.first_name AS from_name,fc.brand AS offered_brand,fc.name AS offered_name,tc.brand AS requested_brand,tc.name AS requested_name FROM trade_offers t JOIN players fo ON fo.telegram_id=t.from_id JOIN wardrobe_items fw ON fw.id=t.offered_instance_id JOIN catalog fc ON fc.item_id=fw.item_id JOIN wardrobe_items tw ON tw.id=t.requested_instance_id JOIN catalog tc ON tc.item_id=tw.item_id WHERE (t.to_id=? OR t.from_id=?) AND t.status='pending' ORDER BY t.created_at DESC LIMIT 40").bind(id,id).all();return json({trades:rows.results});
  }
