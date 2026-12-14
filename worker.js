@@ -45,11 +45,21 @@ export default {async fetch(req,env){
   await fetch("https://api.telegram.org/bot"+env.BOT_TOKEN+"/setMyCommands",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({commands:[{command:"start",description:"Открыть RE:WEAR"}]})});
   return json({ok:true,message:"Бот подключён: /start отправляет приветствие и кнопку Играть."});
  }
+ if(path==="/bot-check"&&req.method==="GET"){
+  if(!env.BOT_TOKEN)return json({ok:false,error:"BOT_TOKEN отсутствует"},503);
+  const meRes=await fetch("https://api.telegram.org/bot"+env.BOT_TOKEN+"/getMe");
+  const me=await meRes.json().catch(()=>({ok:false,description:"Invalid Telegram response"}));
+  const whRes=await fetch("https://api.telegram.org/bot"+env.BOT_TOKEN+"/getWebhookInfo");
+  const wh=await whRes.json().catch(()=>({ok:false,result:{}}));
+  return json({ok:!!me.ok,bot_username:me.result?.username||null,webhook_url:wh.result?.url||"",pending_updates:wh.result?.pending_update_count??null,last_error:wh.result?.last_error_message||null});
+ }
  if(path==="/health")return json({ok:true,service:"RE:WEAR API",database:!!env.DB});
  if(!path.startsWith("/api/"))return fail("Not found",404);
  if(!env.DB||!env.BOT_TOKEN)return fail("Server is not configured",503);
- const user=await auth(req.headers.get("X-Telegram-Init-Data"),env.BOT_TOKEN);
- if(!user?.id)return fail("Открой RE:WEAR через Telegram",401);
+ const initData=req.headers.get("X-Telegram-Init-Data")||"";
+ if(!initData)return fail("Telegram не передал initData. Открой игру кнопкой «Играть» в личном чате бота, не по обычной ссылке.",401);
+ const user=await auth(initData,env.BOT_TOKEN);
+ if(!user?.id)return fail("Telegram передал данные, но подпись не совпала. Возможная причина: BOT_TOKEN в Cloudflare принадлежит другому боту.",401);
  const id=String(user.id);
  await run(env.DB,"INSERT INTO players(telegram_id,username,first_name) VALUES(?,?,?) ON CONFLICT(telegram_id) DO UPDATE SET username=excluded.username,first_name=excluded.first_name",id,user.username||null,user.first_name||"Player");
  if(path==="/api/me"&&req.method==="GET"){
