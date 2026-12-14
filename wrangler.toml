@@ -5,7 +5,7 @@ compatibility_date = "2026-12-14"
 [[d1_databases]]
 binding = "DB"
 database_name = "rewear-db"
-database_id = "REPLACE_WITH_D1_DATABASE_ID"
+database_id = "f85d5aad-ad09-49c3-a228-ced567a1f4a5"
 
 [vars]
 APP_NAME = "RE:WEAR"
