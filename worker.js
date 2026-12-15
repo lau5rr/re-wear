@@ -66,7 +66,7 @@ export default {async fetch(req,env){
   const player=await env.DB.prepare("SELECT telegram_id,username,first_name,cash,created_at FROM players WHERE telegram_id=?").bind(id).first();
   const inv=await env.DB.prepare("SELECT w.id AS instance_id,w.item_id,w.condition,w.acquired_at,c.brand,c.name,c.category,c.price,c.shape,c.color FROM wardrobe_items w JOIN catalog c ON c.item_id=w.item_id WHERE w.owner_id=? AND w.status='owned' ORDER BY w.acquired_at DESC").bind(id).all();
   const profile=await env.DB.prepare("SELECT skin,hair,hair_style,face_style,equipped FROM player_profiles WHERE telegram_id=?").bind(id).first();
-  const jobs=await env.DB.prepare("SELECT job_id,shifts,xp FROM player_jobs WHERE telegram_id=?").bind(id).all();
+  const jobs=await env.DB.prepare("SELECT job_id,shifts,xp,last_shift_at FROM player_jobs WHERE telegram_id=?").bind(id).all();
   return json({player,inventory:inv.results,profile:profile||{skin:"#b97852",hair:"#24201e",hair_style:"Short",face_style:"Calm",equipped:"{}"},jobs:jobs.results});
  }
  if(path==="/api/catalog"&&req.method==="GET"){
@@ -81,7 +81,7 @@ export default {async fetch(req,env){
   const item=await env.DB.prepare("SELECT item_id,price FROM catalog WHERE item_id=?").bind(itemId).first();if(!item)return fail("Вещь не найдена",404);
   const out=await env.DB.batch([
    env.DB.prepare("UPDATE players SET cash=cash-? WHERE telegram_id=? AND cash>=?").bind(item.price,id,item.price),
-   env.DB.prepare("INSERT INTO wardrobe_items(owner_id,item_id,condition,status) SELECT ?,?,100,'owned' WHERE changes()=1").bind(id,itemId)
+   env.DB.prepare("INSERT INTO wardrobe_items(owner_id,item_id,condition,status) SELECT ?,?,CASE WHEN source='thrift' THEN condition ELSE 100 END,'owned' FROM catalog WHERE item_id=? AND changes()=1").bind(id,itemId,itemId)
   ]);
   if(!out[0]?.meta?.changes)return fail("Недостаточно средств",409);
   const p=await env.DB.prepare("SELECT cash FROM players WHERE telegram_id=?").bind(id).first();return json({ok:true,cash:p.cash});
@@ -161,7 +161,7 @@ export default {async fetch(req,env){
  if(path.startsWith("/api/player/")&&path.endsWith("/wardrobe")&&req.method==="GET"){
   const targetId=decodeURIComponent(path.split("/")[3]||"");
   if(!targetId||targetId.length>64)return fail("Некорректный ID игрока");
-  const player=await env.DB.prepare("SELECT telegram_id,username,first_name FROM players WHERE telegram_id=?").bind(targetId).first();
+  const player=await env.DB.prepare("SELECT telegram_id,username,first_name FROM players WHERE telegram_id=? OR lower(username)=lower(?)").bind(targetId.replace(/^@/, ""),targetId.replace(/^@/, "")).first();
   if(!player)return fail("Игрок не найден",404);
   const rows=await env.DB.prepare("SELECT w.id AS instance_id,w.condition,c.brand,c.name,c.category,c.shape,c.color FROM wardrobe_items w JOIN catalog c ON c.item_id=w.item_id WHERE w.owner_id=? AND w.status='owned' ORDER BY w.acquired_at DESC LIMIT 60").bind(targetId).all();
   return json({player,items:rows.results});
