@@ -140,9 +140,11 @@ export default {async fetch(req,env){
  if(path==="/api/equip"&&req.method==="POST"){
   const b=await req.json().catch(()=>({})),instance=Number(b.instanceId),slot=String(b.slot||"");
   if(!["Верх","Низ","Обувь","Аксессуар"].includes(slot))return fail("Некорректный слот");
+  const profile=await env.DB.prepare("SELECT equipped FROM player_profiles WHERE telegram_id=?").bind(id).first(),eq=JSON.parse(profile?.equipped||"{}");
+  if(instance===0){delete eq[slot];await run(env.DB,"INSERT INTO player_profiles(telegram_id,equipped) VALUES(?,?) ON CONFLICT(telegram_id) DO UPDATE SET equipped=excluded.equipped",id,JSON.stringify(eq));return json({ok:true,equipped:eq});}
   const owned=await env.DB.prepare("SELECT w.id,c.category FROM wardrobe_items w JOIN catalog c ON c.item_id=w.item_id WHERE w.id=? AND w.owner_id=? AND w.status='owned'").bind(instance,id).first();
   if(!owned||owned.category!==slot)return fail("Вещь не подходит для этого слота",403);
-  const profile=await env.DB.prepare("SELECT equipped FROM player_profiles WHERE telegram_id=?").bind(id).first(),eq=JSON.parse(profile?.equipped||"{}");eq[slot]=instance;
+  eq[slot]=instance;
   await run(env.DB,"INSERT INTO player_profiles(telegram_id,equipped) VALUES(?,?) ON CONFLICT(telegram_id) DO UPDATE SET equipped=excluded.equipped",id,JSON.stringify(eq));return json({ok:true,equipped:eq});
  }
  if(path==="/api/secondhand/sell"&&req.method==="POST"){
@@ -189,13 +191,15 @@ export default {async fetch(req,env){
   const tradeId=Number(path.split("/")[3]),r=await run(env.DB,"UPDATE trade_offers SET status='declined' WHERE id=? AND to_id=? AND status='pending'",tradeId,id);if(!r.meta.changes)return fail("Предложение не найдено",404);return json({ok:true});
  }
  if(path==="/api/jobs/shift"&&req.method==="POST"){
-  const b=await req.json().catch(()=>({})),job=Number(b.jobId),pays=[450,620,550];if(!Number.isInteger(job)||!pays[job])return fail("Работа не найдена");
+  const b=await req.json().catch(()=>({})),job=Number(b.jobId),pays=[450,620,550];if(!Number.isInteger(job)||job<0||job>=pays.length)return fail("Работа не найдена");
   const pay=pays[job];
   const out=await env.DB.batch([
-   env.DB.prepare("UPDATE players SET cash=cash+? WHERE telegram_id=?").bind(pay,id),
-   env.DB.prepare("INSERT INTO player_jobs(telegram_id,job_id,shifts,xp) VALUES(?,?,1,10) ON CONFLICT(telegram_id,job_id) DO UPDATE SET shifts=shifts+1,xp=xp+10").bind(id,job)
+   env.DB.prepare("INSERT INTO player_jobs(telegram_id,job_id,shifts,xp,last_shift_at) VALUES(?,?,1,10,CURRENT_TIMESTAMP) ON CONFLICT(telegram_id,job_id) DO UPDATE SET shifts=shifts+1,xp=xp+10,last_shift_at=CURRENT_TIMESTAMP WHERE last_shift_at IS NULL OR date(last_shift_at)<date('now')").bind(id,job),
+   env.DB.prepare("UPDATE players SET cash=cash+? WHERE telegram_id=? AND changes()=1").bind(pay,id),
+   env.DB.prepare("UPDATE wardrobe_items SET condition=MAX(0,condition-2) WHERE id=(SELECT id FROM wardrobe_items WHERE owner_id=? AND status='owned' ORDER BY RANDOM() LIMIT 1) AND changes()=1").bind(id)
   ]);
-  const p=await env.DB.prepare("SELECT cash FROM players WHERE telegram_id=?").bind(id).first();return json({ok:true,cash:p.cash,pay});
+  if(!out[0]?.meta?.changes)return fail("Ты уже отработал эту профессию сегодня. Попробуй завтра.",429);
+  const p=await env.DB.prepare("SELECT cash FROM players WHERE telegram_id=?").bind(id).first();return json({ok:true,cash:p.cash,pay,wear:out[2]?.meta?.changes?2:0});
  }
  return fail("Not found",404);
 }};
